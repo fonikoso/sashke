@@ -14,12 +14,16 @@ body{background:#000}
 .g2{right:-60vmax;bottom:-50vmax;background:radial-gradient(closest-side,#6d8fd455,transparent);animation-delay:-8s}
 @keyframes drift{to{transform:translate(10vmax,-6vmax)}}
 @keyframes breathe{to{opacity:.65}}
-#snow{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none}
+#stem,#snow{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none}
 #cat{position:fixed;left:0;top:0;width:200px;height:200px;pointer-events:none;z-index:5;filter:grayscale(1) drop-shadow(0 0 1px #fff) drop-shadow(0 0 4px #ffffff77)}
 #plat{position:fixed;left:0;top:0;width:90px;height:22px;pointer-events:none;z-index:4;opacity:0;background:radial-gradient(closest-side,#ffffffcc,#ffffff33 45%,transparent)}
 #plat:after{content:"";position:absolute;left:14px;right:14px;top:9px;height:1px;background:linear-gradient(90deg,transparent,#fff,transparent)}
 #bubble{position:fixed;left:0;top:0;z-index:6;pointer-events:none;padding:8px 14px;border-radius:18px;font-size:13px;white-space:nowrap;opacity:0;transition:opacity .45s}
 #bubble.on{opacity:1}
+#note{position:fixed;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;background:#0008;opacity:0;pointer-events:none;transition:opacity .6s}
+#note.on{opacity:1;pointer-events:auto}
+#note>div{margin:36px;padding:30px 26px;border-radius:28px;text-align:center;font-size:21px;line-height:1.5}
+#note small{display:block;margin-top:16px;font-size:12px;opacity:.55}
 canvas{position:fixed;left:0;top:0}
 #ui{position:fixed;left:0;right:0;bottom:0;padding:0 20px calc(26px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:16px}
 .glass{border:1px solid #ffffff30;background:linear-gradient(135deg,#ffffff24,#ffffff08 45%,#ffffff14);
@@ -39,12 +43,14 @@ button.fade{transition:opacity 1s,transform .6s,filter 1s}
 </head>
 <body>
 <div id="light"></div><canvas id="snow"></canvas>
+<canvas id="stem"></canvas>
 <canvas id="c"></canvas>
 <div id="ui">
   <div id="card" class="glass fade"><div id="text" class="fade"></div></div>
   <button id="btn" class="glass fade">Сделай мой день 🤍</button>
 </div>
 <div id="plat"></div><canvas id="cat"></canvas><div id="bubble" class="glass"></div>
+<div id="note"><div class="glass"><div id="noteText"></div><small>нажми, чтобы закрыть</small></div></div>
 <script>
 // ===== МОЖНО МЕНЯТЬ =====
 const HELLO = "Привет, Сашка! Нажми на кнопку ниже для твоего сегодняшнего настроения";
@@ -261,7 +267,7 @@ function size(){
   S = Math.round(Math.min(W, H*.62));
   c.width = mask.width = S*D; c.height = mask.height = S*D;
   c.style.width = c.style.height = S+'px';
-  c.style.left = (W-S)/2+'px'; c.style.top = Math.max(0,(H-210-S)/2)+'px';
+  c.style.left = (W-S)/2+'px'; c.style.top = Math.max(0,(H-210-S)/2-34)+'px';
   // решётка из символов, как в референсе
   const cell = 5.8*D; m.font = `bold ${cell*1.35}px monospace`; m.textAlign='center'; m.textBaseline='middle'; m.fillStyle='#fff';
   const chars = '0869#%&@$B8';
@@ -275,19 +281,30 @@ const clamp = v => v<0?0:v>1?1:v;
 const ease = t => { t = clamp(t); return t*t*t*(t*(t*6-15)+10); };
 
 // лепестки: [количество, длина, поворот, раскрытие]
-const LAYERS = [[5,1.00,0,.30],[5,.84,.63,.62],[5,.66,.20,.95],[4,.48,.95,1.22],[3,.32,.35,1.45]];
+const sinP = u => Math.sin(Math.PI*u);
+const round = u => u<.62 ? .45+.55*Math.sin(u/.62*Math.PI/2) : Math.sqrt(Math.max(0,1-Math.pow((u-.62)/.4,2)));
+const FLOWERS = {
+  пион:   {layers:[[5,1.00,0,.30],[5,.84,.63,.62],[5,.66,.20,.95],[4,.48,.95,1.22],[3,.32,.35,1.45]], wide:round, shut:2.75, open:.25, tilt:.98, size:1, dots:14},
+  роза:   {layers:[[5,.98,0,.22],[5,.86,.66,.58],[5,.72,1.9,.92],[4,.60,.4,1.12],[4,.48,1.5,1.28],[3,.38,2.4,1.38],[3,.30,.9,1.45],[2,.24,2.0,1.5]], wide:round, shut:2.5, open:.6, tilt:1.05, size:.95, dots:0, edge:-.35, stem:true},
+  тюльпан:{layers:[[3,1.12,0,.95],[3,1.06,1.05,1.12]], wide:u=>u<.55 ? .5+.5*Math.sin(u/.55*Math.PI/2) : Math.max(.04,Math.cos((u-.55)/.45*Math.PI/2)), shut:1.95, open:.75, tilt:1.36, size:1.08, dots:0, stem:true, from:.2},
+  лилия:  {layers:[[3,1.30,0,.62],[3,1.18,1.05,.82]], wide:u=>Math.max(.03,sinP(.07+.93*u))*(1-.25*u)*.66, shut:2.3, open:-.55, tilt:.86, size:.93, dots:0, stamen:true},
+  ромашка:{layers:[[17,1.12,0,.10],[13,.98,.2,.24]], wide:u=>Math.max(.15,sinP(.1+.82*u))*.8, shut:2.5, open:-.12, tilt:.92, size:.88, dots:110, disk:.3, pale:true},
+  лотос:  {layers:[[8,1.08,0,.18],[8,.90,.39,.52],[7,.72,.1,.9],[5,.54,.5,1.2]], wide:u=>Math.max(.04,sinP(.14+.86*u))*.95, shut:2.2, open:.3, tilt:.9, size:.98, dots:30, disk:.2}
+};
 const NU = 14, NV = 10;
+let kind = ['пион','роза','тюльпан','лилия','ромашка','лотос'][Math.random()*6|0];
 
 function flower(bloom, grow, pal, t){
+  const F = FLOWERS[kind];
   l.clearRect(0,0,260,260);
   const quads = [];
   const spin = .5 + Math.sin(t*.22)*.35 + (1-bloom)*1.4;
-  const tilt = .98 + Math.sin(t*.35)*.05;   // взгляд сверху под углом
+  const tilt = F.tilt + Math.sin(t*.35)*.05;
   const ct = Math.cos(tilt), st = Math.sin(tilt);
-  const R = 114*grow;
-  LAYERS.forEach(([n,len,off,lift],li)=>{
-    const o = ease(bloom*1.35 - li*.085);   // внешние раскрываются первыми
-    const th0 = .15 + (lift-.15)*o, curl = 2.75 - li*.05 - (2.75-.25)*o;
+  const R = 114*grow*F.size, mid = F.stem ? .42 : .14, cy = F.stem ? 118 : 135;
+  F.layers.forEach(([n,len,off,lift],li)=>{
+    const o = ease(bloom*(1+F.layers.length*.07) - li*.07) * (F.from ? .75 : 1);
+    const th0 = .15 + (lift-.15)*o, curl = F.shut - li*.04 - (F.shut-F.open)*o;
     for(let k=0;k<n;k++){
       const a0 = off + k*2*Math.PI/n + spin;
       const P = [];
@@ -295,15 +312,14 @@ function flower(bloom, grow, pal, t){
       for(let i=0;i<=NU;i++){
         const u = i/NU;
         if(i){ const th = th0 + curl*(u-.5/NU); r += Math.cos(th)*len/NU; h += Math.sin(th)*len/NU; }
-        const wide = u<.62 ? .45+.55*Math.sin(u/.62*Math.PI/2) : Math.sqrt(Math.max(0,1-Math.pow((u-.62)/.4,2)));
-        const row = [];
+        const wide = F.wide(u), row = [];
         for(let j=0;j<=NV;j++){
           const v = j/NV*2-1;
           const a = a0 + v*Math.PI/n*1.3*wide + v*.06*(1-o);
           const rr = r*(1 - .05*v*v*o) * (1 + k*.006);
-          const hh = h + v*v*u*.14*len*o + Math.sin(v*5+k*2)*u*u*u*.008*o;
+          const hh = h + v*v*u*.14*len*o*(F.pale?.3:1) + Math.sin(v*5+k*2)*u*u*u*.008*o;
           const X = Math.cos(a)*rr, Z = Math.sin(a)*rr;
-          row.push([130+X*R, 135-(hh*st - Z*ct - .14)*R, Z*st + hh*ct, X, hh, Z]);
+          row.push([130+X*R, cy-(hh*st - Z*ct - mid)*R, Z*st + hh*ct, X, hh, Z]);
         }
         P.push(row);
       }
@@ -314,10 +330,15 @@ function flower(bloom, grow, pal, t){
         const nl = Math.hypot(nx,ny,nz)||1;
         const light = .66 + .46*Math.abs((-.35*nx + .8*ny + .48*nz)/nl);
         const u = (i+.5)/NU, v = Math.abs((j+.5)/NV*2-1);
-        let col = u<.55 ? mix(pal[0],pal[1],u/.55) : mix(pal[1],pal[2],Math.pow((u-.55)/.45,2)*.7);
-        const rim = Math.max(i===NU-1?.7:0, v>.85 ? u*.45 : 0);
-        col = mix(col, pal[2], Math.max(rim, (1-o)*u*u*.7));
-        quads.push({z:(A[2]+B[2]+C[2]+E[2])/4, p:[A,B,C,E], col, light: rim>.5 ? Math.max(light,1) : light});
+        let col;
+        if(F.pale) col = mix([110,110,114],[250,250,250],Math.min(1,u*1.3)*(v>.75?.75:1));
+        else {
+          col = u<.55 ? mix(pal[0],pal[1],u/.55) : mix(pal[1],pal[2],Math.pow((u-.55)/.45,2)*.7);
+          const rim = Math.max(i===NU-1?.7:0, v>.85 ? u*(.45+(F.edge?.2:0)) : 0);
+          col = mix(col, pal[2], Math.max(rim, (1-o)*u*u*.7));
+          if(kind==='тюльпан' || kind==='лилия') col = mix(col, pal[2], .12+u*.22 - (v<.12?.2:0));
+        }
+        quads.push({z:(A[2]+B[2]+C[2]+E[2])/4, p:[A,B,C,E], col, light});
       }
     }
   });
@@ -328,24 +349,77 @@ function flower(bloom, grow, pal, t){
     for(let i=1;i<4;i++) l.lineTo(q.p[i][0],q.p[i][1]);
     l.closePath(); l.lineWidth=.8; l.fill(); l.stroke();
   }
-  // золотая серединка
+  // серединка
   const g = ease(bloom*2-1);
+  if(g<=0) return;
+  const at = h => cy-(h*st-mid)*R;
+  if(F.stamen) for(let i=0;i<6;i++){ const a=i*1.047+spin, ex=130+Math.cos(a)*.42*R, ey=at(.55)+Math.sin(a)*.42*R*ct;
+    l.strokeStyle=`rgba(235,235,235,${g})`; l.lineWidth=1.6; l.beginPath(); l.moveTo(130,at(.1)); l.quadraticCurveTo(130,at(.5),ex,ey); l.stroke();
+    l.fillStyle=`rgba(255,255,255,${g})`; l.beginPath(); l.ellipse(ex,ey,4.5*grow,2.4*grow,a,0,7); l.fill(); }
+  const disk = F.disk || .11, y0 = at(F.disk ? .2 : .19);
+  if(F.disk){ l.fillStyle=`rgba(70,70,74,${g})`; l.beginPath(); l.ellipse(130,y0,disk*R,disk*R*ct,0,0,7); l.fill(); }
+  for(let i=0;i<F.dots;i++){ const a=i*2.4+spin, d=Math.sqrt(i/F.dots)*disk*R;
+    l.fillStyle = `rgba(255,255,255,${g*(F.disk && i%3===0 ? .45 : 1)})`;
+    l.beginPath(); l.arc(130+Math.cos(a)*d, y0+Math.sin(a)*d*ct, 1.8*grow, 0, 7); l.fill(); }
+}
+
+// ===== стебель =====
+const sc = document.getElementById('stem'), s2 = sc.getContext('2d');
+let look = {bend:1, side:1}, prints = [];
+function newLook(){ look = {bend:(Math.random()<.5?-1:1)*(.5+Math.random()*.8), side:Math.random()<.5?-1:1}; }
+newLook();
+function drawStem(t){
+  if(sc.width!==W*D || sc.height!==H*D){ sc.width=W*D; sc.height=H*D; }
+  s2.setTransform(D,0,0,D,0,0); s2.clearRect(0,0,W,H);
+  const F = FLOWERS[kind], k = S/260, R = 114*F.size;
+  const x0 = W/2, y0 = (parseFloat(c.style.top)||0) + ((F.stem?118:135) + (F.stem?.42:.14)*R)*k;
+  const end = document.getElementById('card').getBoundingClientRect().top - 8;   // до текста не доходит
+  const len = Math.max(60, end-y0), g = ease(phase/.4);
+  const px = f => x0 + Math.sin(f*Math.PI)*look.bend*16 + Math.sin(t*.8+f*2)*3*f;  // f: 0 у цветка, 1 внизу
   if(g>0){
-    l.fillStyle = `rgba(255,255,255,${g})`;
-    for(let i=0;i<14;i++){ const a=i*2.4+spin, d=Math.sqrt(i/14)*.11*R;
-      l.beginPath(); l.arc(130+Math.cos(a)*d, 135-(.19*st-.14)*R+Math.sin(a)*d*ct, 1.8*grow, 0, 7); l.fill(); }
+    // растёт снизу вверх и мягко размывается книзу
+    for(let i=0;i<=90;i++){
+      const f = i/90; if(f < 1-g) continue;
+      const soft = clamp((f-.35)/.65), a = 1-ease(soft), w = 3.6 + soft*9;
+      const gr = s2.createRadialGradient(px(f),y0+f*len,0,px(f),y0+f*len,w);
+      gr.addColorStop(0,`rgba(175,175,180,${a*(1-soft*.6)})`); gr.addColorStop(1,'rgba(175,175,180,0)');
+      s2.fillStyle = gr; s2.fillRect(px(f)-w,y0+f*len-w,w*2,w*2);
+    }
+    // два листика разворачиваются по очереди
+    [[.5,look.side,.2],[.3,-look.side,.3]].forEach(([f,d,when])=>{
+      const o = ease((phase-when)/.3); if(o<=0) return;
+      const ax = px(f), ay = y0+f*len, L = 56*o, sway = Math.sin(t+f*9)*3;
+      const gr = s2.createLinearGradient(ax,ay,ax+d*L,ay-L*.6);
+      gr.addColorStop(0,'rgba(90,90,95,.55)'); gr.addColorStop(1,'rgba(215,215,220,.8)');
+      s2.fillStyle = gr; s2.beginPath(); s2.moveTo(ax,ay);
+      s2.quadraticCurveTo(ax+d*L*.75,ay+L*.05,ax+d*L+sway,ay-L*.62);
+      s2.quadraticCurveTo(ax+d*L*.15,ay-L*.55,ax,ay); s2.fill();
+    });
   }
+  // огонёк ведёт стебель вверх
+  const dot = 1-ease((phase-.34)/.14);
+  if(dot>0){
+    const f = 1-g, ax = px(f), ay = y0+f*len, rad = 16+Math.sin(t*3)*3;
+    const gr = s2.createRadialGradient(ax,ay,0,ax,ay,rad);
+    gr.addColorStop(0,`rgba(255,255,255,${dot})`); gr.addColorStop(.25,`rgba(230,230,235,${dot*.6})`); gr.addColorStop(1,'rgba(255,255,255,0)');
+    s2.fillStyle = gr; s2.fillRect(ax-rad,ay-rad,rad*2,rad*2);
+  }
+  // следы лапок
+  const now = performance.now()/1000; prints = prints.filter(p=>now-p.t<3);
+  for(const p of prints){ s2.fillStyle = `rgba(255,255,255,${.5*(1-(now-p.t)/3)})`;
+    s2.fillRect(p.x-2,p.y,5,4); for(let i=-1;i<2;i++) s2.fillRect(p.x+i*3,p.y-3,2,2); }
 }
 
 // анимация: phase 0 = светящаяся точка, 1 = полностью раскрыт
-const OPEN_MS = 6000, CLOSE_MS = 3800;
+const OPEN_MS = 7600, CLOSE_MS = 5200;
 let phase = 0, dir = 1, last = performance.now(), pal = COLORS[0], onDone = null;
 function frame(now){
   const dt = Math.min(50, now-last); last = now;
   phase = clamp(phase + dir*dt/(dir>0?OPEN_MS:CLOSE_MS));
   const t = now/1000;
-  const grow = .025 + .975*(.5*ease(phase/.45) + .5*ease((phase-.25)/.75));
-  const bloom = clamp((phase-.22)/.78);
+  const grow = .001 + .999*ease((phase-.3)/.42);
+  const bloom = clamp((phase-.44)/.56);
+  drawStem(t);
   flower(bloom, grow, pal, t);
   const P = S*D;
   x.clearRect(0,0,P,P);
@@ -359,14 +433,6 @@ function frame(now){
   x.drawImage(low,0,0,P,P);
   x.globalCompositeOperation = 'lighter';
   x.globalAlpha = .12; x.drawImage(low,-P*.025,-P*.025,P*1.05,P*1.05);
-  // светящаяся точка в начале и в конце
-  const dot = 1-ease(phase/.3);
-  if(dot>0){
-    const cy = P*(135+ .14*122*grow)/260, rad = P*(.035+.008*Math.sin(t*3));
-    const g = x.createRadialGradient(P/2,cy,0,P/2,cy,rad);
-    g.addColorStop(0,`rgba(255,255,255,${dot})`); g.addColorStop(.3,`rgba(235,235,235,${dot*.7})`); g.addColorStop(1,'rgba(255,255,255,0)');
-    x.globalAlpha = 1; x.fillStyle = g; x.fillRect(0,0,P,P);
-  }
   x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
   if(onDone && ((dir>0 && phase===1) || (dir<0 && phase===0))){ const f=onDone; onDone=null; f(); }
   requestAnimationFrame(frame);
@@ -420,7 +486,7 @@ const Cat = (()=>{
     yawn:['уааа...'], lick:['красота требует','умываюсь для тебя'], dance:['♪ ♫','смотри как умею'], smoke:['зима... эх','не отвлекай, думаю'],
     lean:['ну читай, читай','это я ему подсказал'], tea:['греюсь','чай с мятой'], yarn:['мой клубок!'], catch:['поймал снежинку!','ой, холодная'],
     wave:['привет, Сашка','я тут!'], love:['мррр ♥','ты хорошая'], cheer:['ты сможешь!','вперёд!'], belly:['почеши пузико'], read:['умная книжка...'],
-    crown:['ваше высочество'], flower:['это тебе'], look:['какие глазки'], hang:['держусь!','ой-ой','подглядываю'], angry:['фшшш!','эй!']
+    crown:['ваше высочество'], gift:['тебе письмо! нажми на меня'], flower:['это тебе'], look:['какие глазки'], hang:['держусь!','ой-ой','подглядываю'], angry:['фшшш!','эй!']
   };
   function say(m,s=2.4){ bub.textContent = m; bUntil = sec()+s; }
   function start(a,d){ act = a; t0 = sec(); dur = d || rand(3.5,6.5); }
@@ -447,7 +513,15 @@ const Cat = (()=>{
     if(spot.n==='hang'){ go({n:'top',f:Math.random()}, nextAct(GROUND), false); return; }
     const a = nextAct(GROUND); start(a); if(Math.random()<.5) say(pick(SAY[a]));
   }
+  const NOTES = shuffle(['Купон на одно желание','Купон на поцелуй в щёку','Купон на Макдональдс','Купон на объятия',
+    'Секрет: я улыбаюсь, когда вижу твоё имя на экране','Секрет: я скучаю по тебе прямо сейчас',
+    'Секрет: ты моя самая большая удача','Секрет: этот котик сделан только для тебя']);
+  let texts = 0, noteAt = 0;
+  const note = document.getElementById('note');
+  function openNote(){ document.getElementById('noteText').textContent = NOTES[noteAt++ % NOTES.length]; note.classList.add('on'); start('love',3); bUntil = 0; }
+  note.addEventListener('pointerdown', e=>{ e.stopPropagation(); note.classList.remove('on'); });
   function tapCat(px){
+    if(act==='gift'){ move = null; openNote(); return; }
     const n = sec(); taps = n-lastTap<2.5 ? taps+1 : 1; lastTap = n;
     if(taps>=4){ taps = 0; queue = null; say('фшшш! хватит'); move = null; start('angry',1.4); clearTimeout(pending);
       pending = setTimeout(()=>go({n:'floor',f:px<innerWidth/2?1:0}, 'loaf', false), 900); }
@@ -478,7 +552,7 @@ const Cat = (()=>{
     const k = [[/глаз|взгляд/i,'look'],[/принцесс|корон|шедевр/i,'crown'],[/цвет|солнц|весн/i,'flower'],[/спокойной|отдохни|сон|ночи/i,'sleep'],
       [/сме|улыб|праздник|счаст|музык/i,'dance'],[/горжусь|получится|сильнее/i,'cheer'],[/чай|снег|холод|тепл|уют|согре/i,'tea'],
       [/умн|истори|сказк|слов/i,'read'],[/люб|сердц|обня|объяти|скуча|нежн/i,'love']].find(v=>v[0].test(str));
-    queue = k ? k[1] : pick(['lean','dance','smoke','wave','yarn','catch']);
+    queue = ++texts%3===2 ? 'gift' : k ? k[1] : pick(['lean','dance','smoke','wave','yarn','catch']);
     move = null; clearTimeout(pending); pending = setTimeout(choose, 500);
   }
   function onHide(){ drop(); queue = null; clearTimeout(pending); go({n:'floor',f:.08}, 'sit', false); dur = 12; }
@@ -543,6 +617,7 @@ const Cat = (()=>{
     if(act==='flower'){ const s=Math.sin(t*2); R(G,9,-9,.8,8); R(Wh,8+s*.5,-13,3,5); R(Wh,7+s*.5,-12,5,3); R(K,9+s*.5,-11); R(W,6,-6,3,2); }
     if(act==='pet'){ const s=Math.sin(t*5); R(Wh,hx-4+s*3,hy-15+Math.abs(s),7,3); R(Wh,hx-4+s*3,hy-12+Math.abs(s),1.4,2); R(Wh,hx-1.5+s*3,hy-12+Math.abs(s),1.4,2); R(Wh,hx+1+s*3,hy-12+Math.abs(s),1.4,2);
       float(3,t,.6,(q,i)=>heart(-13+i*11,-20-q*13)); }
+    if(act==='gift'){ const b=Math.sin(t*4); R(Wh,5,-9+b,10,7); for(let i=0;i<5;i++){ R(K,5+i,-9+b+i*.8,1,.7); R(K,14-i,-9+b+i*.8,1,.7); } R(G,9,-6+b,2,2); R(W,4,-5+b,3,2); }
     if(act==='love') float(3,t,.45,(q,i)=>heart(-11+i*9,-20-q*11));
   }
   let prev = sec();
@@ -555,7 +630,8 @@ const Cat = (()=>{
       x = move.x0+(P.x-move.x0)*e; y = move.y0+(P.y-move.y0)*e - (move.jump ? Math.sin(e*Math.PI)*48 : 0);
       if(move.jump){ const s = Math.sin(q*Math.PI)*.1; sx = 1-s; sy = 1+s; }
       solid = !move.jump && P.solid;
-      if(q===1){ const m = move; spot = m.s; move = null; start(m.a); if(m.talk) say(pick(SAY[m.a])); }
+      if(!move.jump && P.solid && (!prints.length || Math.abs(prints[prints.length-1].x-x)>16)) prints.push({x, y:y-3, t:n});
+      if(q===1){ const m = move; spot = m.s; move = null; start(m.a, m.a==='gift'?20:0); if(m.talk||m.a==='gift') say(pick(SAY[m.a]), m.a==='gift'?20:2.4); }
     } else {
       const P = place(spot); solid = P.solid;
       // плавно следует за карточкой, если она сдвинулась
@@ -588,7 +664,7 @@ if(all.every(p=>seen.includes(p))) seen = [];
 // берём с конца: сначала невиденные, каждый раз в случайном порядке
 const bag = [...shuffle(all.filter(p=>seen.includes(p))), ...shuffle(all.filter(p=>!seen.includes(p)))];
 function remember(p){ seen.push(p); try { localStorage.setItem('seen', JSON.stringify(seen)); } catch(e){} }
-let colorBag = shuffle(COLORS.slice(1)), ended = false;
+let colorBag = shuffle(COLORS.slice(1)), ended = false, kindBag = shuffle(Object.keys(FLOWERS).filter(k=>k!==kind));
 const card = $('card'), text = $('text'), btn = $('btn');
 function show(str, label){
   text.textContent = str; card.classList.add('on'); text.classList.add('on'); Cat.onText(str);
@@ -603,6 +679,8 @@ btn.onclick = ()=>{
   onDone = ()=>setTimeout(()=>{
     if(!colorBag.length) colorBag = shuffle(COLORS);
     pal = colorBag.pop(); dir = 1;
+    if(!kindBag.length) kindBag = shuffle(Object.keys(FLOWERS)).sort((a,b)=>(a===kind?-1:0)-(b===kind?-1:0));  // без двух одинаковых подряд
+    kind = kindBag.pop(); newLook();
     const s = bag.pop(); if(s) remember(s);
     onDone = ()=>{ if(s) show(s, 'Ещё 🤍'); else { ended = true; show(END); } };
   }, 500);
